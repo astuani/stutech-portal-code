@@ -23,4 +23,4 @@ jobs:
           context: .
           push: true
           # Altere 'seu-usuario' para o seu nome no Docker Hub
-          tags: seu-usuario/stutech-portal:latest
+          tags: astuani/stutech-portal:latest
