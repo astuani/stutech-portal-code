@@ -2,14 +2,19 @@ name: Build and Push Portal
 
 on:
   push:
-    branches: [ "main" ] # Dispara sempre que houver push na main
+    branches: [ "main" ]
 
 jobs:
-  build-and-push:
+  build-and-deploy:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout do Código
         uses: actions/checkout@v4
+
+      # 1. Pega um pedaço do código do Git para usar como a nova tag (ex: a1b2c3d)
+      - name: Gerar Tag Unica da Imagem
+        id: vars
+        run: echo "sha_short=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
 
       - name: Login no Docker Hub
         uses: docker/login-action@v3
@@ -17,10 +22,35 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      # 2. Constrói a imagem não mais como "latest", mas com o código único
       - name: Build e Push da Imagem
         uses: docker/build-push-action@v5
         with:
           context: .
           push: true
-          # Altere 'seu-usuario' para o seu nome no Docker Hub
-          tags: astuani/stutech-portal:latest
+          tags: astuani/stutech-portal:${{ steps.vars.outputs.sha_short }}
+
+      # 3. O PULO DO GATO: Entra no repo de infraestrutura usando a sua chave mestra
+      - name: Checkout do Repo de Infraestrutura
+        uses: actions/checkout@v4
+        with:
+          repository: astuani/stutech-kubernetes-ops
+          token: ${{ secrets.PAT_GITHUB }}
+          path: infra-repo
+
+      # 4. Troca o texto no arquivo e salva no GitHub
+      - name: Atualizar Tag no Deployment e Commitar
+        run: |
+          cd infra-repo/apps/portal-astro
+          
+          # O comando 'sed' procura a linha "image: astuani..." e troca pela nova versão
+          sed -i "s|image: astuani/stutech-portal:.*|image: astuani/stutech-portal:${{ steps.vars.outputs.sha_short }}|g" deployment.yaml
+          
+          # Configura um usuário "robô" para fazer o commit
+          git config --global user.name "GitHub Actions Bot"
+          git config --global user.email "actions@github.com"
+          
+          # Salva e envia para o repo de infraestrutura
+          git add deployment.yaml
+          git commit -m "deploy: atualizando portal para versão ${{ steps.vars.outputs.sha_short }}"
+          git push origin main
